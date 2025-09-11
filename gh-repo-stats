@@ -796,7 +796,11 @@ GetRepos() {
     ########################################
     if [ "${HAS_NEXT_PAGE}" == "false" ]; then
       # We have all the data, we can move on
-      echo "Gathered all repositories for org: ${ORG_NAME}"
+      if [[ ${LIST_ONLY} -eq 1 ]]; then
+        echo "Gathered all repository names for org: ${ORG_NAME}"
+      else
+        echo "Gathered all repositories for org: ${ORG_NAME}"
+      fi
       REPO_NEXT_PAGE=""
     elif [ "${HAS_NEXT_PAGE}" == "true" ]; then
       # We need to loop through GitHub to get all repos

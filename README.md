@@ -27,6 +27,7 @@ Options:
      -H, --hostname                : The GitHub hostname for the request
                                      Default: github.com
      -i, --input                   : Set path to a file with a list of organizations to scan, one per line, newline delimited
+     -l, --list-only               : Only list repository names without additional details (minimizes GraphQL node usage)
      -o, --org                     : Name of the GitHub Organization to be analyzed
      -O, --output                  : Format of output, can either be "CSV" or "Table"
                                      Default: CSV
@@ -49,7 +50,28 @@ Description:
 Example:
   gh repo-stats -o my-org-name
   gh repo-stats -o my-org-name -H github.example.com
+  gh repo-stats --list-only -o my-org-name
 ```
+
+## List-Only Mode
+
+The `--list-only` option provides a lightweight way to retrieve just repository names without any additional metadata or statistics. This mode:
+
+- **Minimizes GraphQL node usage**: Only requests repository names and pagination info, significantly reducing API consumption
+- **Faster execution**: Skips detailed data collection and analysis
+- **Simple output**: Prints one repository name per line, making it easy to pipe to other tools
+
+Example output:
+```
+repo1
+repo2
+repo3
+```
+
+This is particularly useful when you need to:
+- Get a quick list of repositories for scripting purposes
+- Avoid hitting GitHub API rate limits when you don't need detailed statistics
+- Perform bulk operations on repository names
 
 ## Permissions
 

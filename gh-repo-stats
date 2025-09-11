@@ -61,6 +61,7 @@ SLEEP_COUNTER='0'                             # Counter of how many times we hav
 EXISTING_FILE='0'                             # Check if a file already exists
 OUTPUT="${OUTPUT_PARAM:-CSV}"                 # Output type CSV or Table
 REPO_LIST_ARRAY=()                            # Array of repo names to be analyzed
+LIST_ONLY=0                                    # Whether to only list repository names
 GITHUB_TOKEN_TYPE=${GITHUB_TOKEN_TYPE:-user}  # Whether 'user' or 'app' PAT
 VERSION="cloud"
 VERSION_MAJOR="0"
@@ -83,6 +84,7 @@ Options:
      -H, --hostname                : The GitHub hostname for the request
                                      Default: github.com
      -i, --input                   : Set path to a file with a list of organizations to scan, one per line, newline delimited
+     -l, --list-only               : Only list repository names without additional details (minimizes GraphQL node usage)
      -o, --org                     : Name of the GitHub Organization to be analyzed           
      -O, --output                  : Format of output, can either be "CSV" or "Table"
                                      Default: $OUTPUT
@@ -138,6 +140,10 @@ while (( "$#" )); do
     -i|--input)
       INPUT_FILE_NAME=$2
       shift 2
+      ;;
+    -l|--list-only)
+      LIST_ONLY=1
+      shift
       ;;
     -r|--analyze-repo-conflicts)
       ANALYZE_CONFLICTS=1
@@ -620,13 +626,33 @@ CheckAPILimit() {
 ################################################################################
 #### Function GetRepos #########################################################
 GetRepos() {
-  # When the version is 2.21, we need to remove the isEmpty flag
-  IS_EMPTY_FLAG="isEmpty";
-  if [[ "$(isCompatibleGHESVersion)" -eq "2" ]]; then
-    IS_EMPTY_FLAG="";
-  fi
+  # Check if we're in list-only mode for minimal GraphQL query
+  if [[ ${LIST_ONLY} -eq 1 ]]; then
+    # Minimal query for list-only mode - only fetch repository names
+    QUERY="query(\$login: String!, \$pageSize: Int!, \$endCursor: String) {
+      organization(login: \$login) {
+        repositories(first: \$pageSize, after: \$endCursor, orderBy: {field: NAME, direction: ASC}) {
+          pageInfo {
+            endCursor
+            hasNextPage
+          }
+          nodes {
+            name
+            owner {
+              login
+            }
+          }
+        }
+      }
+    }"
+  else
+    # When the version is 2.21, we need to remove the isEmpty flag
+    IS_EMPTY_FLAG="isEmpty";
+    if [[ "$(isCompatibleGHESVersion)" -eq "2" ]]; then
+      IS_EMPTY_FLAG="";
+    fi
 
-  QUERY="query(\$login: String!, \$pageSize: Int!, \$endCursor: String) {
+    QUERY="query(\$login: String!, \$pageSize: Int!, \$endCursor: String) {
     organization(login: \$login) {
       repositories(first: \$pageSize, after: \$endCursor, orderBy: {field: NAME, direction: ASC}) {
         totalDiskUsage
@@ -725,6 +751,7 @@ GetRepos() {
       }
     }
   }"
+  fi
 
   Debug "Getting repos"
   if [[ -n "$REPO_NEXT_PAGE" ]]; then
@@ -801,6 +828,12 @@ ParseRepos() {
   # Pull in the data block #
   ##########################
   PARSE_DATA=$1
+
+  # Handle list-only mode - just output repository names
+  if [[ ${LIST_ONLY} -eq 1 ]]; then
+    echo "${PARSE_DATA}" | jq -r '.data.organization.repositories.nodes[].name'
+    return
+  fi
 
   REPOS=$(echo "${PARSE_DATA}" | jq -r '.data.organization.repositories.nodes')
   for REPO_DATA in $(echo -n "${REPOS}" | jq -r '.[] | @base64'); do
@@ -1596,7 +1629,9 @@ ValidateInput() {
 ##########
 # Header #
 ##########
-Header
+if [[ ${LIST_ONLY} -eq 0 ]]; then
+  Header
+fi
 
 #########################
 # Validate JQ installed #
@@ -1606,7 +1641,9 @@ ValidateJQ
 #################
 # Generate File #
 #################
-GenerateFiles
+if [[ ${LIST_ONLY} -eq 0 ]]; then
+  GenerateFiles
+fi
 
 ######################
 # Validate the input #
@@ -1620,12 +1657,18 @@ if [[ -z ${INPUT_FILE_NAME} ]]; then
   ######################
   # Check Admin Rights #
   ######################
-  CheckAdminRights "${ORG_NAME}"
+  if [[ ${LIST_ONLY} -eq 0 ]]; then
+    CheckAdminRights "${ORG_NAME}"
+  fi
   ###################
   # Get GitHub Data #
   ###################
-  echo "------------------------------------------------------"
-  echo "Getting repositories for org: ${ORG_NAME}"
+  if [[ ${LIST_ONLY} -eq 1 ]]; then
+    echo "Getting repository list for org: ${ORG_NAME}"
+  else
+    echo "------------------------------------------------------"
+    echo "Getting repositories for org: ${ORG_NAME}"
+  fi
   #############################################
   # Check the API limit remaining for GraphQL #
   #############################################
@@ -1644,9 +1687,13 @@ fi
 ########################
 # Report all conflicts #
 ########################
-ReportConflicts
+if [[ ${LIST_ONLY} -eq 0 ]]; then
+  ReportConflicts
+fi
 
 ##########
 # Footer #
 ##########
-Footer
+if [[ ${LIST_ONLY} -eq 0 ]]; then
+  Footer
+fi
